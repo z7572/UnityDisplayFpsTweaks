@@ -34,6 +34,9 @@ internal sealed class DisplayAndFpsController : IDisposable
     private bool _isApplyingFps;
 
     private ActiveDisplayState _activeState = ActiveDisplayState.Windowed;
+    private bool _lastAppliedForceBorderless;
+    private BorderlessMode _lastAppliedBorderlessMethod;
+    private bool _lastAppliedForceNativeResolution;
     private bool _gameWantsFullscreen;
     private int _targetBorderlessWidth;
     private int _targetBorderlessHeight;
@@ -79,6 +82,9 @@ internal sealed class DisplayAndFpsController : IDisposable
         _gameRequestedTargetFrameRate = SafeGetTargetFrameRate();
         _gameWantsFullscreen = SafeGetRealFullScreen();
         _activeState = _gameWantsFullscreen ? GetDefaultFullscreenState() : ActiveDisplayState.Windowed;
+        _lastAppliedForceBorderless = _config.ForceBorderlessFullscreen;
+        _lastAppliedBorderlessMethod = _config.BorderlessMethod;
+        _lastAppliedForceNativeResolution = _config.ForceNativeResolution;
         CaptureCurrentWindowedSizeIfNormal();
 
         HarmonyPatches.Install(_log);
@@ -409,9 +415,17 @@ internal sealed class DisplayAndFpsController : IDisposable
         MonitorHelper.SyncAltEnterHook(_config.ForceBorderlessFullscreen && _config.EnableAltEnterCycle);
         EvaluateFpsAndVSync(forceLog: true);
 
+        bool borderlessToggleChanged = _config.ForceBorderlessFullscreen != _lastAppliedForceBorderless;
+        bool methodChanged = _config.BorderlessMethod != _lastAppliedBorderlessMethod;
+        bool nativeResChanged = _config.ForceNativeResolution != _lastAppliedForceNativeResolution;
+
+        _lastAppliedForceBorderless = _config.ForceBorderlessFullscreen;
+        _lastAppliedBorderlessMethod = _config.BorderlessMethod;
+        _lastAppliedForceNativeResolution = _config.ForceNativeResolution;
+
         if (!_config.ForceBorderlessFullscreen)
         {
-            if (_gameWantsFullscreen && HasFullScreenMode)
+            if (borderlessToggleChanged && _gameWantsFullscreen && HasFullScreenMode)
             {
                 RestoreUnityFullScreenWindow();
             }
@@ -419,13 +433,15 @@ internal sealed class DisplayAndFpsController : IDisposable
             return;
         }
 
-        if (_gameWantsFullscreen)
+        if ((borderlessToggleChanged || methodChanged) && _gameWantsFullscreen)
         {
-            ApplyDisplayState(GetDefaultFullscreenState(), Screen.width, Screen.height, "Config reloaded");
+            ApplyDisplayState(GetDefaultFullscreenState(), Screen.width, Screen.height, "Config reloaded (display mode updated)");
+            return;
         }
-        else
+
+        if (nativeResChanged && _activeState != ActiveDisplayState.Windowed)
         {
-            EnsureBorderlessState(forceCheck: true);
+            ApplyDisplayState(_activeState, Screen.width, Screen.height, "Config reloaded (resolution preference updated)");
         }
     }
 
