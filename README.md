@@ -16,19 +16,25 @@
 - `dist/BepInEx6-IL2CPP/UnityDisplayFpsTweaks.dll`：适用于 **BepInEx 6 IL2CPP** 游戏（将其放入游戏目录 `BepInEx/plugins/UnityDisplayFpsTweaks/`）。
 - `dist/BepInEx5-Mono/UnityDisplayFpsTweaks.dll`：适用于 **BepInEx 5 Mono** 通用 Unity 游戏（目标框架 `net35`，兼容 Unity 5.x ~ Unity 2022+ Mono）。
 
-## 构建命令
-
-仅构建 BepInEx 5 Mono 版本（不依赖本地 IL2CPP 游戏目录）：
+## 构建
 
 ```powershell
 dotnet restore
 dotnet build -c Release -f net35
 ```
 
-同时构建 BepInEx 6 IL2CPP 与 BepInEx 5 Mono 版本时，请通过 `-p:GameDir` 或本地 `UnityDisplayFpsTweaks.csproj.user`（已被 `.gitignore` 忽略）指定一个已生成 `BepInEx/core` 与 `BepInEx/interop` 的 IL2CPP Unity 游戏目录：
+或：
 
 ```powershell
-dotnet build -c Release -p:GameDir="你的IL2CPP游戏目录"
+dotnet restore
+dotnet build -c Release -f net6.0 -p:GameDir="你的游戏目录"
+```
+
+如需一次性同时构建两个版本，可省略 `-f`：
+
+```powershell
+dotnet restore
+dotnet build -c Release -p:GameDir="你的游戏目录"
 ```
 
 ## 配置说明 (`BepInEx/config/UnityDisplayFpsTweaks.cfg`)

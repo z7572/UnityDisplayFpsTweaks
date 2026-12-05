@@ -70,4 +70,29 @@
     <MakeDir Directories="$(DistDir)\$(_DistTargetSubdir)" Condition="'$(_DistTargetSubdir)' != ''" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DistDir)\$(_DistTargetSubdir)" SkipUnchangedFiles="true" Condition="'$(_DistTargetSubdir)' != ''" />
   </Target>
+
+  <!--
+    Optional local UnityDisplayFpsTweaks.csproj.user template for IL2CPP reference resolution and auto-deploy (ignored by git):
+    <Project>
+      <PropertyGroup>
+        <GameDir Condition="'$(GameDir)' == ''">PATH_TO_YOUR_IL2CPP_GAME</GameDir>
+        <MonoGameDir Condition="'$(MonoGameDir)' == ''">PATH_TO_YOUR_MONO_GAME</MonoGameDir>
+        <DeployToGame Condition="'$(DeployToGame)' == ''">true</DeployToGame>
+      </PropertyGroup>
+
+      <Target Name="DeployToLocalGame" AfterTargets="Build" Condition="'$(DeployToGame)' == 'true'">
+        <PropertyGroup>
+          <_Il2CppGamePlugins Condition="'$(TargetFramework)' == 'net6.0' And Exists('$(GameDir)\BepInEx\plugins') And Exists('$(GameDir)\BepInEx\core\BepInEx.Unity.IL2CPP.dll')">$(GameDir)\BepInEx\plugins\$(AssemblyName)</_Il2CppGamePlugins>
+          <_MonoTargetDir Condition="'$(MonoGameDir)' != ''">$(MonoGameDir)</_MonoTargetDir>
+          <_MonoTargetDir Condition="'$(_MonoTargetDir)' == '' And Exists('$(GameDir)\BepInEx\core\BepInEx.dll') And !Exists('$(GameDir)\BepInEx\core\BepInEx.Unity.IL2CPP.dll')">$(GameDir)</_MonoTargetDir>
+          <_MonoGamePlugins Condition="'$(TargetFramework)' == 'net35' And '$(_MonoTargetDir)' != '' And Exists('$(_MonoTargetDir)\BepInEx\plugins')">$(_MonoTargetDir)\BepInEx\plugins\$(AssemblyName)</_MonoGamePlugins>
+          <_TargetPluginDir Condition="'$(_Il2CppGamePlugins)' != ''">$(_Il2CppGamePlugins)</_TargetPluginDir>
+          <_TargetPluginDir Condition="'$(_MonoGamePlugins)' != ''">$(_MonoGamePlugins)</_TargetPluginDir>
+        </PropertyGroup>
+
+        <MakeDir Directories="$(_TargetPluginDir)" Condition="'$(_TargetPluginDir)' != ''" />
+        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(_TargetPluginDir)" SkipUnchangedFiles="true" Condition="'$(_TargetPluginDir)' != ''" />
+      </Target>
+    </Project>
+  -->
 </Project>
