@@ -11,6 +11,8 @@
     <!-- Optional IL2CPP game path for BepInEx 6 IL2CPP references (typically configured in .csproj.user or via -p:GameDir=...) -->
     <GameDir Condition="'$(GameDir)' == ''"></GameDir>
     <DistDir>$(MSBuildProjectDirectory)\dist</DistDir>
+    <!-- BepInEx.Unity.IL2CPP references a Samboy063.Cpp2IL.Core dev build not hosted on nuget.org/bepinex; NuGet resolves 2022.1.0-pre-release.13 -->
+    <NoWarn Condition="'$(GameDir)' == ''">$(NoWarn);NU1603</NoWarn>
   </PropertyGroup>
 
   <!-- BepInEx 6 (IL2CPP / .NET 6) -->
@@ -18,7 +20,7 @@
     <DefineConstants>$(DefineConstants);BEPINEX6_IL2CPP</DefineConstants>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(TargetFramework)' == 'net6.0'">
+  <ItemGroup Condition="'$(TargetFramework)' == 'net6.0' And '$(GameDir)' != ''">
     <Reference Include="BepInEx.Core">
       <HintPath>$(GameDir)\BepInEx\core\BepInEx.Core.dll</HintPath>
       <Private>false</Private>
@@ -47,6 +49,14 @@
       <HintPath>$(GameDir)\BepInEx\interop\Il2Cppmscorlib.dll</HintPath>
       <Private>false</Private>
     </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net6.0' And '$(GameDir)' == ''">
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.793" PrivateAssets="all" ExcludeAssets="runtime" />
+    <ProjectReference Include=".github\il2cpp-stub\UnityEngine.CoreModule.csproj">
+      <Private>false</Private>
+      <ReferenceOutputAssembly>true</ReferenceOutputAssembly>
+    </ProjectReference>
   </ItemGroup>
 
   <!-- BepInEx 5 (Mono / .NET 3.5 for broad Unity compatibility) -->
