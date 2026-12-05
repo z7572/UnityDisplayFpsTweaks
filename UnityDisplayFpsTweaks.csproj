@@ -1,0 +1,73 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net6.0;net35</TargetFrameworks>
+    <AssemblyName>UnityDisplayFpsTweaks</AssemblyName>
+    <RootNamespace>UnityDisplayFpsTweaks</RootNamespace>
+    <Version>1.0.0</Version>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <DebugType>embedded</DebugType>
+
+    <!-- Optional IL2CPP game path for BepInEx 6 IL2CPP references (typically configured in .csproj.user or via -p:GameDir=...) -->
+    <GameDir Condition="'$(GameDir)' == ''"></GameDir>
+    <DistDir>$(MSBuildProjectDirectory)\dist</DistDir>
+  </PropertyGroup>
+
+  <!-- BepInEx 6 (IL2CPP / .NET 6) -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net6.0'">
+    <DefineConstants>$(DefineConstants);BEPINEX6_IL2CPP</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net6.0'">
+    <Reference Include="BepInEx.Core">
+      <HintPath>$(GameDir)\BepInEx\core\BepInEx.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BepInEx.Unity.Common">
+      <HintPath>$(GameDir)\BepInEx\core\BepInEx.Unity.Common.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BepInEx.Unity.IL2CPP">
+      <HintPath>$(GameDir)\BepInEx\core\BepInEx.Unity.IL2CPP.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(GameDir)\BepInEx\core\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Il2CppInterop.Runtime">
+      <HintPath>$(GameDir)\BepInEx\core\Il2CppInterop.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(GameDir)\BepInEx\interop\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Il2Cppmscorlib">
+      <HintPath>$(GameDir)\BepInEx\interop\Il2Cppmscorlib.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- BepInEx 5 (Mono / .NET 3.5 for broad Unity compatibility) -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net35'">
+    <DefineConstants>$(DefineConstants);BEPINEX5_MONO</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net35'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" PrivateAssets="all" />
+    <PackageReference Include="UnityEngine.Modules" Version="2019.4.41" IncludeAssets="compile" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- Organize universal distribution artifacts -->
+  <Target Name="CopyToDist" AfterTargets="Build">
+    <PropertyGroup>
+      <_DistTargetSubdir Condition="'$(TargetFramework)' == 'net6.0'">BepInEx6-IL2CPP</_DistTargetSubdir>
+      <_DistTargetSubdir Condition="'$(TargetFramework)' == 'net35'">BepInEx5-Mono</_DistTargetSubdir>
+    </PropertyGroup>
+
+    <MakeDir Directories="$(DistDir)\$(_DistTargetSubdir)" Condition="'$(_DistTargetSubdir)' != ''" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DistDir)\$(_DistTargetSubdir)" SkipUnchangedFiles="true" Condition="'$(_DistTargetSubdir)' != ''" />
+  </Target>
+</Project>
