@@ -14,6 +14,9 @@ internal static class HarmonyPatches
 {
     private static Harmony _harmony;
 
+    [ThreadStatic]
+    private static int _displaySetterDepth;
+
     public static void Install(ManualLogSource log)
     {
         if (_harmony != null)
@@ -23,17 +26,24 @@ internal static class HarmonyPatches
 
         _harmony = new Harmony(PluginInfo.Guid);
 
-        PatchSetResolution(log);
+        MethodInfo displayPostfix = typeof(HarmonyPatches).GetMethod(nameof(DisplaySetterPostfix), BindingFlags.Static | BindingFlags.NonPublic);
+        MethodInfo displayFinalizer = typeof(HarmonyPatches).GetMethod(nameof(DisplaySetterFinalizer), BindingFlags.Static | BindingFlags.NonPublic);
+
+        PatchSetResolution(log, displayPostfix, displayFinalizer);
         PatchStaticPropertySetter(
             log,
             typeof(Screen),
             "fullScreenMode",
-            typeof(FullScreenModeHooks).GetMethod(nameof(FullScreenModeHooks.SetFullScreenModePrefix), BindingFlags.Static | BindingFlags.NonPublic));
+            typeof(FullScreenModeHooks).GetMethod(nameof(FullScreenModeHooks.SetFullScreenModePrefix), BindingFlags.Static | BindingFlags.NonPublic),
+            displayPostfix,
+            displayFinalizer);
         PatchStaticPropertySetter(
             log,
             typeof(Screen),
             "fullScreen",
-            typeof(HarmonyPatches).GetMethod(nameof(SetFullScreenPrefix), BindingFlags.Static | BindingFlags.NonPublic));
+            typeof(HarmonyPatches).GetMethod(nameof(SetFullScreenPrefix), BindingFlags.Static | BindingFlags.NonPublic),
+            displayPostfix,
+            displayFinalizer);
         PatchStaticPropertyGetter(
             log,
             typeof(Screen),
@@ -77,7 +87,7 @@ internal static class HarmonyPatches
         }
     }
 
-    private static void PatchSetResolution(ManualLogSource log)
+    private static void PatchSetResolution(ManualLogSource log, MethodInfo postfix, MethodInfo finalizer)
     {
         MethodInfo[] methods;
         try
@@ -112,7 +122,7 @@ internal static class HarmonyPatches
             Type modeParamType = parameters[2].ParameterType;
             if (modeParamType == typeof(bool))
             {
-                if (TryPatchPrefix(log, method, boolPrefix))
+                if (TryPatch(log, method, boolPrefix, postfix, finalizer))
                 {
                     patchedCount++;
                 }
@@ -123,7 +133,7 @@ internal static class HarmonyPatches
                     nameof(FullScreenModeHooks.SetResolutionFullScreenModePrefix),
                     BindingFlags.Static | BindingFlags.NonPublic);
 
-                if (TryPatchPrefix(log, method, modePrefix))
+                if (TryPatch(log, method, modePrefix, postfix, finalizer))
                 {
                     patchedCount++;
                 }
@@ -136,7 +146,7 @@ internal static class HarmonyPatches
         }
     }
 
-    private static void PatchStaticPropertySetter(ManualLogSource log, Type targetType, string propertyName, MethodInfo prefix)
+    private static void PatchStaticPropertySetter(ManualLogSource log, Type targetType, string propertyName, MethodInfo prefix, MethodInfo postfix = null, MethodInfo finalizer = null)
     {
         if (prefix == null)
         {
@@ -152,7 +162,7 @@ internal static class HarmonyPatches
                 return;
             }
 
-            TryPatchPrefix(log, setter, prefix);
+            TryPatch(log, setter, prefix, postfix, finalizer);
         }
         catch (Exception ex)
         {
@@ -184,16 +194,20 @@ internal static class HarmonyPatches
         }
     }
 
-    private static bool TryPatchPrefix(ManualLogSource log, MethodBase original, MethodInfo prefix)
+    private static bool TryPatch(ManualLogSource log, MethodBase original, MethodInfo prefix, MethodInfo postfix = null, MethodInfo finalizer = null)
     {
         try
         {
-            _harmony.Patch(original, prefix: new HarmonyMethod(prefix));
+            _harmony.Patch(
+                original,
+                prefix: prefix != null ? new HarmonyMethod(prefix) : null,
+                postfix: postfix != null ? new HarmonyMethod(postfix) : null,
+                finalizer: finalizer != null ? new HarmonyMethod(finalizer) : null);
             return true;
         }
         catch (Exception ex)
         {
-            log.LogWarning($"Harmony prefix skipped for {original.DeclaringType?.Name}.{original.Name}: {ex.Message}");
+            log.LogWarning($"Harmony patch skipped for {original.DeclaringType?.Name}.{original.Name}: {ex.Message}");
             return false;
         }
     }
@@ -212,14 +226,49 @@ internal static class HarmonyPatches
         }
     }
 
+    private static bool EnterDisplaySetter()
+    {
+        bool isOutermost = _displaySetterDepth == 0;
+        _displaySetterDepth++;
+        return isOutermost;
+    }
+
+    private static void DisplaySetterPostfix()
+    {
+        // Only run once when the outermost display-setter call finishes.
+        // Unity Screen.SetResolution overloads internally delegate to one another.
+        if (_displaySetterDepth == 1)
+        {
+            DisplayAndFpsController.Instance?.OnDisplaySetterCompleted();
+        }
+    }
+
+    private static void DisplaySetterFinalizer()
+    {
+        if (_displaySetterDepth > 0)
+        {
+            _displaySetterDepth--;
+        }
+    }
+
     private static bool SetResolutionBoolPrefix(int __0, int __1, bool __2)
     {
+        if (!EnterDisplaySetter())
+        {
+            return true;
+        }
+
         DisplayAndFpsController controller = DisplayAndFpsController.Instance;
         return controller == null || controller.HandleSetResolutionBool(__0, __1, __2);
     }
 
     private static bool SetFullScreenPrefix(bool __0)
     {
+        if (!EnterDisplaySetter())
+        {
+            return true;
+        }
+
         DisplayAndFpsController controller = DisplayAndFpsController.Instance;
         return controller == null || controller.HandleSetFullScreen(__0);
     }
@@ -247,6 +296,11 @@ internal static class HarmonyPatches
     {
         internal static bool SetResolutionFullScreenModePrefix(ref int __0, ref int __1, ref FullScreenMode __2)
         {
+            if (!EnterDisplaySetter())
+            {
+                return true;
+            }
+
             DisplayAndFpsController controller = DisplayAndFpsController.Instance;
             if (controller == null)
             {
@@ -261,6 +315,11 @@ internal static class HarmonyPatches
 
         internal static bool SetFullScreenModePrefix(ref FullScreenMode __0)
         {
+            if (!EnterDisplaySetter())
+            {
+                return true;
+            }
+
             DisplayAndFpsController controller = DisplayAndFpsController.Instance;
             if (controller == null)
             {

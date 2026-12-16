@@ -24,6 +24,7 @@ internal sealed class DisplayAndFpsController : IDisposable
     private const int ModeWindowed = 3;
 
     private static readonly bool HasFullScreenMode = ResolveFullScreenModeAvailable();
+    private static readonly bool HasSetResolutionFullScreenMode = ResolveSetResolutionFullScreenModeAvailable();
 
     private readonly ModConfig _config;
     private readonly ManualLogSource _log;
@@ -214,6 +215,10 @@ internal sealed class DisplayAndFpsController : IDisposable
             if (fullscreenModeValue == ModeWindowed)
             {
                 EnterWindowedByGame(width, height);
+                if (_config.VerboseLogging)
+                {
+                    _log.LogInfo($"Intercepted SetResolution(FullScreenMode) -> Windowed {width}x{height}");
+                }
             }
 
             return true;
@@ -256,6 +261,23 @@ internal sealed class DisplayAndFpsController : IDisposable
         }
 
         return true;
+    }
+
+    internal void OnDisplaySetterCompleted()
+    {
+        if (_isApplyingDisplay)
+        {
+            return;
+        }
+
+        if (_config.ForceBorderlessFullscreen && IsWin32BorderlessActive())
+        {
+            ApplyWin32BorderlessIfReady(logOnApply: _config.VerboseLogging);
+        }
+        else if (_activeState == ActiveDisplayState.Windowed)
+        {
+            MonitorHelper.EnsureWin32WindowedBorders();
+        }
     }
 
     internal bool HandleSetResolutionBool(int width, int height, bool fullscreen)
@@ -842,7 +864,7 @@ internal sealed class DisplayAndFpsController : IDisposable
 
     private void SetUnityWindowedResolution(int width, int height)
     {
-        if (HasFullScreenMode)
+        if (HasSetResolutionFullScreenMode)
         {
             SetUnityWindowedModern(width, height);
         }
@@ -1073,6 +1095,35 @@ internal sealed class DisplayAndFpsController : IDisposable
         try
         {
             return typeof(Screen).GetProperty("fullScreenMode", BindingFlags.Public | BindingFlags.Static) != null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool ResolveSetResolutionFullScreenModeAvailable()
+    {
+        try
+        {
+            foreach (MethodInfo method in typeof(Screen).GetMethods(BindingFlags.Public | BindingFlags.Static))
+            {
+                if (method.Name != "SetResolution")
+                {
+                    continue;
+                }
+
+                ParameterInfo[] parameters = method.GetParameters();
+                if (parameters.Length >= 3 &&
+                    parameters[0].ParameterType == typeof(int) &&
+                    parameters[1].ParameterType == typeof(int) &&
+                    parameters[2].ParameterType.FullName == "UnityEngine.FullScreenMode")
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
         catch
         {
