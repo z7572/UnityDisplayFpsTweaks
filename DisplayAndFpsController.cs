@@ -12,16 +12,10 @@ namespace UnityDisplayFpsTweaks;
 /// </summary>
 internal sealed class DisplayAndFpsController : IDisposable
 {
-    private enum ActiveDisplayState
-    {
-        Windowed,
-        BorderlessFullscreen,
-        BorderlessMaximized
-    }
-
     private const int ModeExclusiveFullScreen = 0;
     private const int ModeFullScreenWindow = 1;
     private const int ModeWindowed = 3;
+    private const float StartupRestoreGraceSeconds = 2.0f;
 
     private static readonly bool HasFullScreenMode = ResolveFullScreenModeAvailable();
     private static readonly bool HasSetResolutionFullScreenMode = ResolveSetResolutionFullScreenModeAvailable();
@@ -29,6 +23,7 @@ internal sealed class DisplayAndFpsController : IDisposable
     private readonly ModConfig _config;
     private readonly ManualLogSource _log;
     private readonly ConfigHotReloader _hotReloader;
+    private readonly DisplayStateStore _stateStore;
 
     private bool _isApplyingDisplay;
     private bool _isQueryingDisplay;
@@ -43,6 +38,12 @@ internal sealed class DisplayAndFpsController : IDisposable
     private int _targetBorderlessHeight;
     private int _lastNormalWindowWidth;
     private int _lastNormalWindowHeight;
+    private bool _startupRestoreActive;
+    private bool _startupAppliedOnce;
+    private ActiveDisplayState _startupTargetState = ActiveDisplayState.Windowed;
+    private int _startupSavedWindowedWidth;
+    private int _startupSavedWindowedHeight;
+    private float _startupRestoreUntil = -1f;
     private bool _wasAltEnterDown;
     private float _lastAltEnterRealtime = -10f;
     private float _win32EnforceUntil = -1f;
@@ -58,12 +59,14 @@ internal sealed class DisplayAndFpsController : IDisposable
     private bool _modOverrodeTargetFps;
     private float _nextFpsCheckTime;
     private bool _initialized;
+    private bool _disposed;
 
     public DisplayAndFpsController(ModConfig config, ManualLogSource log)
     {
         _config = config;
         _log = log;
         _hotReloader = new ConfigHotReloader(config, log, OnConfigReloaded);
+        _stateStore = new DisplayStateStore(config.File.ConfigFilePath, log);
     }
 
     public static DisplayAndFpsController Instance { get; private set; }
@@ -86,7 +89,38 @@ internal sealed class DisplayAndFpsController : IDisposable
         _lastAppliedForceBorderless = _config.ForceBorderlessFullscreen;
         _lastAppliedBorderlessMethod = _config.BorderlessMethod;
         _lastAppliedForceNativeResolution = _config.ForceNativeResolution;
-        CaptureCurrentWindowedSizeIfNormal();
+
+        bool hasSavedWindowedSize = false;
+        if (_config.RememberDisplayState &&
+            _stateStore.TryLoad(out ActiveDisplayState savedState, out int savedW, out int savedH))
+        {
+            if (IsReasonableWindowedSize(savedW, savedH))
+            {
+                _lastNormalWindowWidth = savedW;
+                _lastNormalWindowHeight = savedH;
+                hasSavedWindowedSize = true;
+            }
+
+            if (savedState == ActiveDisplayState.Windowed || _config.ForceBorderlessFullscreen)
+            {
+                _startupRestoreActive = true;
+                _startupAppliedOnce = false;
+                _startupTargetState = savedState;
+                _startupSavedWindowedWidth = savedW;
+                _startupSavedWindowedHeight = savedH;
+            }
+
+            _log.LogInfo($"Loaded saved display state: {savedState} ({savedW}x{savedH})");
+        }
+
+        if (!_startupRestoreActive)
+        {
+            CaptureCurrentWindowedSizeIfNormal();
+        }
+        else if (!hasSavedWindowedSize)
+        {
+            CaptureCurrentWindowedSizeIfNormal(allowDuringStartupRestore: true);
+        }
 
         HarmonyPatches.Install(_log);
         MonitorHelper.SyncAltEnterHook(_config.ForceBorderlessFullscreen && _config.EnableAltEnterCycle);
@@ -94,14 +128,25 @@ internal sealed class DisplayAndFpsController : IDisposable
         _log.LogInfo(
             $"Initialized (Borderless={_config.ForceBorderlessFullscreen}, Method={_config.BorderlessMethod}, " +
             $"AltEnterCycle={_config.EnableAltEnterCycle}, NativeRes={_config.ForceNativeResolution}, " +
-            $"FgFPS={_config.ForegroundTargetFps}, BgFPS={_config.BackgroundTargetFps}, VSync={_config.VSyncPolicy}, " +
-            $"HotReload={_config.EnableHotReload}).");
+            $"RememberState={_config.RememberDisplayState}, FgFPS={_config.ForegroundTargetFps}, " +
+            $"BgFPS={_config.BackgroundTargetFps}, VSync={_config.VSyncPolicy}, HotReload={_config.EnableHotReload}).");
         _log.LogInfo($"Initial display state: {GetDisplayStateSummary()}");
 
         EvaluateFpsAndVSync(forceLog: true);
-        EnsureBorderlessState(forceCheck: true);
 
         float now = SafeGetRealtimeSinceStartup();
+        if (_startupRestoreActive)
+        {
+            if (MonitorHelper.HasGameWindow())
+            {
+                ApplyStartupSavedState(now);
+            }
+        }
+        else
+        {
+            EnsureBorderlessState(forceCheck: true);
+        }
+
         _nextDisplayCheckTime = now + _config.BorderlessCheckIntervalSeconds;
         _nextFpsCheckTime = now + _config.FpsCheckIntervalSeconds;
     }
@@ -158,6 +203,19 @@ internal sealed class DisplayAndFpsController : IDisposable
             }
         }
 
+        if (_startupRestoreActive)
+        {
+            if (!_startupAppliedOnce && MonitorHelper.HasGameWindow())
+            {
+                ApplyStartupSavedState(now);
+            }
+            else if (_startupAppliedOnce && _startupRestoreUntil >= 0f && now > _startupRestoreUntil)
+            {
+                _startupRestoreActive = false;
+                PersistCurrentState();
+            }
+        }
+
         if (_config.ForceBorderlessFullscreen && now <= _win32EnforceUntil && IsWin32BorderlessActive())
         {
             ApplyWin32BorderlessIfReady(logOnApply: false);
@@ -194,6 +252,20 @@ internal sealed class DisplayAndFpsController : IDisposable
 
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+
+        if (_initialized && !(_startupRestoreActive && !_startupAppliedOnce))
+        {
+            _startupRestoreActive = false;
+            PersistCurrentState();
+        }
+
+        _startupRestoreActive = false;
         MonitorHelper.UninstallAltEnterHook();
         HarmonyPatches.Uninstall();
         _hotReloader.Dispose();
@@ -208,6 +280,11 @@ internal sealed class DisplayAndFpsController : IDisposable
         if (_isApplyingDisplay)
         {
             return true;
+        }
+
+        if (_startupRestoreActive)
+        {
+            return HandleStartupSetResolutionFullScreenMode(ref width, ref height, ref fullscreenModeValue);
         }
 
         if (!IsFullscreenModeInt(fullscreenModeValue))
@@ -229,35 +306,16 @@ internal sealed class DisplayAndFpsController : IDisposable
         if (!_config.ForceBorderlessFullscreen)
         {
             _activeState = ActiveDisplayState.Windowed;
+            PersistCurrentState();
             return true;
         }
 
         ActiveDisplayState targetState = ResolveGameFullscreenTargetState();
-        ResolveStateResolution(targetState, width, height, out int targetW, out int targetH);
-        width = targetW;
-        height = targetH;
-        _targetBorderlessWidth = targetW;
-        _targetBorderlessHeight = targetH;
-        _activeState = targetState;
-
-        float now = SafeGetRealtimeSinceStartup();
-        if (targetState == ActiveDisplayState.BorderlessFullscreen && _config.BorderlessMethod == BorderlessMode.UnityFullScreenWindow)
-        {
-            fullscreenModeValue = ModeFullScreenWindow;
-            _win32EnforceUntil = -1f;
-        }
-        else
-        {
-            fullscreenModeValue = ModeWindowed;
-            _win32EnforceUntil = now + 1.0f;
-            _pendingRestoreBordersUntil = -1f;
-        }
-
-        _displayCooldownUntil = now + Math.Max(0.5f, _config.BorderlessCheckIntervalSeconds);
-        _pendingDisplayVerifyTime = now + 0.45f;
+        ConfigureInterceptedFullscreenResolution(targetState, ref width, ref height, ref fullscreenModeValue);
+        PersistCurrentState();
         if (_config.VerboseLogging)
         {
-            _log.LogInfo($"Intercepted SetResolution(FullScreenMode) -> {targetState} {targetW}x{targetH}");
+            _log.LogInfo($"Intercepted SetResolution(FullScreenMode) -> {targetState} {width}x{height}");
         }
 
         return true;
@@ -287,6 +345,12 @@ internal sealed class DisplayAndFpsController : IDisposable
             return true;
         }
 
+        if (_startupRestoreActive)
+        {
+            ApplyStartupSavedState(SafeGetRealtimeSinceStartup());
+            return false;
+        }
+
         if (!fullscreen)
         {
             EnterWindowedByGame(width, height);
@@ -310,6 +374,12 @@ internal sealed class DisplayAndFpsController : IDisposable
         if (_isApplyingDisplay)
         {
             return true;
+        }
+
+        if (_startupRestoreActive)
+        {
+            ApplyStartupSavedState(SafeGetRealtimeSinceStartup());
+            return false;
         }
 
         if (!IsFullscreenModeInt(fullscreenModeValue))
@@ -339,6 +409,12 @@ internal sealed class DisplayAndFpsController : IDisposable
         if (_isApplyingDisplay)
         {
             return true;
+        }
+
+        if (_startupRestoreActive)
+        {
+            ApplyStartupSavedState(SafeGetRealtimeSinceStartup());
+            return false;
         }
 
         if (!fullscreen)
@@ -447,6 +523,7 @@ internal sealed class DisplayAndFpsController : IDisposable
 
         if (!_config.ForceBorderlessFullscreen)
         {
+            _startupRestoreActive = false;
             if (borderlessToggleChanged && _gameWantsFullscreen && HasFullScreenMode)
             {
                 RestoreUnityFullScreenWindow();
@@ -457,12 +534,14 @@ internal sealed class DisplayAndFpsController : IDisposable
 
         if ((borderlessToggleChanged || methodChanged) && _gameWantsFullscreen)
         {
+            _startupRestoreActive = false;
             ApplyDisplayState(GetDefaultFullscreenState(), Screen.width, Screen.height, "Config reloaded (display mode updated)");
             return;
         }
 
         if (nativeResChanged && _activeState != ActiveDisplayState.Windowed)
         {
+            _startupRestoreActive = false;
             ApplyDisplayState(_activeState, Screen.width, Screen.height, "Config reloaded (resolution preference updated)");
         }
     }
@@ -473,6 +552,8 @@ internal sealed class DisplayAndFpsController : IDisposable
         {
             return;
         }
+
+        _startupRestoreActive = false;
 
         ActiveDisplayState nextState = _activeState switch
         {
@@ -499,10 +580,16 @@ internal sealed class DisplayAndFpsController : IDisposable
         }
 
         MonitorHelper.EnsureWin32WindowedBorders();
+        PersistCurrentState();
     }
 
     private void EnsureBorderlessState(bool forceCheck)
     {
+        if (_startupRestoreActive && !_startupAppliedOnce)
+        {
+            return;
+        }
+
         if (!_config.ForceBorderlessFullscreen)
         {
             return;
@@ -573,6 +660,7 @@ internal sealed class DisplayAndFpsController : IDisposable
             {
                 _activeState = ActiveDisplayState.Windowed;
                 _gameWantsFullscreen = false;
+                PersistCurrentState();
             }
 
             return;
@@ -580,6 +668,16 @@ internal sealed class DisplayAndFpsController : IDisposable
 
         if (unityIsFullscreen)
         {
+            if (_startupRestoreActive && _startupTargetState == ActiveDisplayState.Windowed)
+            {
+                ApplyDisplayState(
+                    ActiveDisplayState.Windowed,
+                    _startupSavedWindowedWidth,
+                    _startupSavedWindowedHeight,
+                    "Enforcing saved Windowed state during startup");
+                return;
+            }
+
             if (_activeState != ActiveDisplayState.Windowed && IsRecentAltEnter())
             {
                 _lastAltEnterRealtime = -10f;
@@ -650,6 +748,7 @@ internal sealed class DisplayAndFpsController : IDisposable
                 _isApplyingDisplay = false;
             }
 
+            PersistCurrentState();
             return;
         }
 
@@ -701,6 +800,8 @@ internal sealed class DisplayAndFpsController : IDisposable
         {
             _isApplyingDisplay = false;
         }
+
+        PersistCurrentState();
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -720,6 +821,8 @@ internal sealed class DisplayAndFpsController : IDisposable
         {
             _isApplyingDisplay = false;
         }
+
+        PersistCurrentState();
     }
 
     private void ApplyWin32BorderlessIfReady(bool logOnApply)
@@ -792,8 +895,13 @@ internal sealed class DisplayAndFpsController : IDisposable
         height = requestedHeight > 0 ? requestedHeight : Screen.height;
     }
 
-    private void CaptureCurrentWindowedSizeIfNormal()
+    private void CaptureCurrentWindowedSizeIfNormal(bool allowDuringStartupRestore = false)
     {
+        if (_startupRestoreActive && !allowDuringStartupRestore)
+        {
+            return;
+        }
+
         if (_activeState != ActiveDisplayState.Windowed || SafeGetRealFullScreen())
         {
             return;
@@ -803,16 +911,136 @@ internal sealed class DisplayAndFpsController : IDisposable
         {
             int w = Screen.width;
             int h = Screen.height;
-            if (IsReasonableWindowedSize(w, h))
+            if (IsReasonableWindowedSize(w, h) && (w != _lastNormalWindowWidth || h != _lastNormalWindowHeight))
             {
                 _lastNormalWindowWidth = w;
                 _lastNormalWindowHeight = h;
+                PersistCurrentState();
             }
         }
         catch
         {
             // Ignore.
         }
+    }
+
+    private void ApplyStartupSavedState(float now)
+    {
+        _startupAppliedOnce = true;
+        if (_startupRestoreUntil < 0f)
+        {
+            _startupRestoreUntil = now + StartupRestoreGraceSeconds;
+        }
+
+        if (_startupTargetState == ActiveDisplayState.Windowed)
+        {
+            bool hasSavedSize = IsReasonableWindowedSize(_startupSavedWindowedWidth, _startupSavedWindowedHeight);
+            bool alreadyWindowed = !SafeGetRealFullScreen() &&
+                                   (!hasSavedSize || (Screen.width == _startupSavedWindowedWidth && Screen.height == _startupSavedWindowedHeight));
+            if (alreadyWindowed)
+            {
+                _activeState = ActiveDisplayState.Windowed;
+                _gameWantsFullscreen = false;
+                _win32EnforceUntil = -1f;
+                _pendingRestoreBordersUntil = now + 0.8f;
+                MonitorHelper.EnsureWin32WindowedBorders();
+                _log.LogInfo($"Restored saved display state -> Windowed ({Screen.width}x{Screen.height})");
+                return;
+            }
+
+            ApplyDisplayState(
+                ActiveDisplayState.Windowed,
+                _startupSavedWindowedWidth,
+                _startupSavedWindowedHeight,
+                "Restoring saved display state");
+            return;
+        }
+
+        if (!_config.ForceBorderlessFullscreen)
+        {
+            _startupRestoreActive = false;
+            return;
+        }
+
+        ApplyDisplayState(
+            _startupTargetState,
+            Screen.width,
+            Screen.height,
+            $"Restoring saved display state ({_startupTargetState})");
+    }
+
+    private bool HandleStartupSetResolutionFullScreenMode(ref int width, ref int height, ref int fullscreenModeValue)
+    {
+        float now = SafeGetRealtimeSinceStartup();
+        _startupAppliedOnce = true;
+        if (_startupRestoreUntil < 0f)
+        {
+            _startupRestoreUntil = now + StartupRestoreGraceSeconds;
+        }
+
+        if (_startupTargetState == ActiveDisplayState.Windowed || !_config.ForceBorderlessFullscreen)
+        {
+            if (_startupTargetState == ActiveDisplayState.Windowed)
+            {
+                fullscreenModeValue = ModeWindowed;
+                if (IsReasonableWindowedSize(_startupSavedWindowedWidth, _startupSavedWindowedHeight))
+                {
+                    width = _startupSavedWindowedWidth;
+                    height = _startupSavedWindowedHeight;
+                }
+
+                _activeState = ActiveDisplayState.Windowed;
+                _gameWantsFullscreen = false;
+                _win32EnforceUntil = -1f;
+                _pendingRestoreBordersUntil = now + 0.8f;
+                _displayCooldownUntil = now + Math.Max(0.5f, _config.BorderlessCheckIntervalSeconds);
+                _pendingDisplayVerifyTime = now + 0.45f;
+                _log.LogInfo($"Startup restore enforced Windowed ({width}x{height})");
+            }
+
+            return true;
+        }
+
+        _gameWantsFullscreen = true;
+        ConfigureInterceptedFullscreenResolution(_startupTargetState, ref width, ref height, ref fullscreenModeValue);
+        _log.LogInfo($"Startup restore enforced {_startupTargetState} ({width}x{height})");
+        return true;
+    }
+
+    private void ConfigureInterceptedFullscreenResolution(ActiveDisplayState targetState, ref int width, ref int height, ref int fullscreenModeValue)
+    {
+        ResolveStateResolution(targetState, width, height, out int targetW, out int targetH);
+        width = targetW;
+        height = targetH;
+        _targetBorderlessWidth = targetW;
+        _targetBorderlessHeight = targetH;
+        _activeState = targetState;
+
+        float now = SafeGetRealtimeSinceStartup();
+        if (targetState == ActiveDisplayState.BorderlessFullscreen && _config.BorderlessMethod == BorderlessMode.UnityFullScreenWindow)
+        {
+            fullscreenModeValue = ModeFullScreenWindow;
+            _win32EnforceUntil = -1f;
+        }
+        else
+        {
+            fullscreenModeValue = ModeWindowed;
+            _win32EnforceUntil = now + 1.0f;
+            _pendingRestoreBordersUntil = -1f;
+        }
+
+        _displayCooldownUntil = now + Math.Max(0.5f, _config.BorderlessCheckIntervalSeconds);
+        _pendingDisplayVerifyTime = now + 0.45f;
+    }
+
+    private void PersistCurrentState()
+    {
+        if (!_config.RememberDisplayState || _startupRestoreActive)
+        {
+            return;
+        }
+
+        _stateStore.SaveIfChanged(_activeState, _lastNormalWindowWidth, _lastNormalWindowHeight);
     }
 
     private static bool IsReasonableWindowedSize(int width, int height)

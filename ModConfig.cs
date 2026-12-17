@@ -56,6 +56,7 @@ internal sealed class ModConfig
     private readonly ConfigEntry<BorderlessMode> _borderlessMethod;
     private readonly ConfigEntry<bool> _enableAltEnterCycle;
     private readonly ConfigEntry<bool> _forceNativeResolution;
+    private readonly ConfigEntry<bool> _rememberDisplayState;
     private readonly ConfigEntry<float> _borderlessCheckIntervalSeconds;
 
     private readonly ConfigEntry<int> _foregroundTargetFps;
@@ -100,6 +101,13 @@ internal sealed class ModConfig
             true,
             "转为无边框全屏时，强制使用当前所在显示器的桌面原生分辨率（忽略游戏内设置的较低分辨率）；无边框最大化模式下则自动适配当前工作区 rcWork 尺寸。\n" +
             "When converting to Borderless Fullscreen, force the current monitor's native desktop resolution; in Borderless Maximized mode, matches monitor work area (rcWork).");
+
+        _rememberDisplayState = config.Bind(
+            "Display",
+            "RememberDisplayState",
+            true,
+            "记住当前窗口状态（无边框全屏、窗口化、无边框最大化），并在下次启动游戏时自动恢复。\n" +
+            "Remember the current display state (Borderless Fullscreen, Windowed, Borderless Maximized) and automatically restore it on next game startup.");
 
         _borderlessCheckIntervalSeconds = config.Bind(
             "Display",
@@ -186,6 +194,7 @@ internal sealed class ModConfig
     public BorderlessMode BorderlessMethod => _borderlessMethod.Value;
     public bool EnableAltEnterCycle => _enableAltEnterCycle.Value;
     public bool ForceNativeResolution => _forceNativeResolution.Value;
+    public bool RememberDisplayState => _rememberDisplayState.Value;
     public float BorderlessCheckIntervalSeconds => _borderlessCheckIntervalSeconds.Value;
 
     public int ForegroundTargetFps => _foregroundTargetFps.Value;

@@ -67,6 +67,11 @@ internal static class MonitorHelper
         }
     }
 
+    public static bool HasGameWindow()
+    {
+        return FindGameWindowHandle() != IntPtr.Zero;
+    }
+
     public static bool SyncAltEnterHook(bool shouldIntercept)
     {
         _interceptAltEnter = shouldIntercept;
