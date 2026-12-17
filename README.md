@@ -14,7 +14,7 @@
 
 ## 目录结构与产物
 
-- `dist/BepInEx6-IL2CPP/UnityDisplayFpsTweaks.dll`：适用于 **BepInEx 6 IL2CPP** 游戏（将其放入游戏目录 `BepInEx/plugins/UnityDisplayFpsTweaks/`）。
+- `dist/BepInEx6-IL2CPP/UnityDisplayFpsTweaks.dll`：适用于 **BepInEx 6 IL2CPP** 游戏（将其放入游戏目录 `BepInEx/plugins/`）。
 - `dist/BepInEx5-Mono/UnityDisplayFpsTweaks.dll`：适用于 **BepInEx 5 Mono** 通用 Unity 游戏（目标框架 `net35`，兼容 Unity 5.x ~ Unity 2022+ Mono）。
 
 ## 构建
