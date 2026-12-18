@@ -83,26 +83,37 @@
   </Target>
 
   <!--
-    Optional local UnityDisplayFpsTweaks.csproj.user template for IL2CPP reference resolution and auto-deploy (ignored by git):
+    Optional local UnityDisplayFpsTweaks.csproj.user template (ignored by git) for IL2CPP references and multi-game auto-deploy.
+    GameDeploy Kind values:
+      Il2Cpp     -> main project net6.0 (BepInEx 6 IL2CPP)
+      Mono       -> main project net35 (BepInEx 5 Mono, modern Unity)
+      LegacyMono -> legacy project net35 (BepInEx 5 Mono, Unity 5.x/2017.1)
+    The legacy project imports this same .csproj.user, so one list covers all builds.
+
     <Project>
       <PropertyGroup>
         <GameDir Condition="'$(GameDir)' == ''">PATH_TO_YOUR_IL2CPP_GAME</GameDir>
-        <MonoGameDir Condition="'$(MonoGameDir)' == ''">PATH_TO_YOUR_MONO_GAME</MonoGameDir>
         <DeployToGame Condition="'$(DeployToGame)' == ''">true</DeployToGame>
       </PropertyGroup>
 
+      <ItemGroup>
+        <GameDeploy Include="PATH_TO_YOUR_IL2CPP_GAME" Kind="Il2Cpp" />
+        <GameDeploy Include="PATH_TO_YOUR_MODERN_MONO_GAME" Kind="Mono" />
+        <GameDeploy Include="PATH_TO_YOUR_LEGACY_MONO_GAME" Kind="LegacyMono" />
+      </ItemGroup>
+
       <Target Name="DeployToLocalGame" AfterTargets="Build" Condition="'$(DeployToGame)' == 'true'">
         <PropertyGroup>
-          <_Il2CppGamePlugins Condition="'$(TargetFramework)' == 'net6.0' And Exists('$(GameDir)\BepInEx\plugins') And Exists('$(GameDir)\BepInEx\core\BepInEx.Unity.IL2CPP.dll')">$(GameDir)\BepInEx\plugins</_Il2CppGamePlugins>
-          <_MonoTargetDir Condition="'$(MonoGameDir)' != ''">$(MonoGameDir)</_MonoTargetDir>
-          <_MonoTargetDir Condition="'$(_MonoTargetDir)' == '' And Exists('$(GameDir)\BepInEx\core\BepInEx.dll') And !Exists('$(GameDir)\BepInEx\core\BepInEx.Unity.IL2CPP.dll')">$(GameDir)</_MonoTargetDir>
-          <_MonoGamePlugins Condition="'$(TargetFramework)' == 'net35' And '$(_MonoTargetDir)' != '' And Exists('$(_MonoTargetDir)\BepInEx\plugins')">$(_MonoTargetDir)\BepInEx\plugins</_MonoGamePlugins>
-          <_TargetPluginDir Condition="'$(_Il2CppGamePlugins)' != ''">$(_Il2CppGamePlugins)</_TargetPluginDir>
-          <_TargetPluginDir Condition="'$(_MonoGamePlugins)' != ''">$(_MonoGamePlugins)</_TargetPluginDir>
+          <_BuildFlavor Condition="'$(TargetFramework)' == 'net6.0'">Il2Cpp</_BuildFlavor>
+          <_BuildFlavor Condition="'$(TargetFramework)' == 'net35' And '$(MSBuildProjectName)' == 'UnityDisplayFpsTweaks.Legacy'">LegacyMono</_BuildFlavor>
+          <_BuildFlavor Condition="'$(TargetFramework)' == 'net35' And '$(MSBuildProjectName)' != 'UnityDisplayFpsTweaks.Legacy'">Mono</_BuildFlavor>
         </PropertyGroup>
 
-        <MakeDir Directories="$(_TargetPluginDir)" Condition="'$(_TargetPluginDir)' != ''" />
-        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(_TargetPluginDir)" SkipUnchangedFiles="true" Condition="'$(_TargetPluginDir)' != ''" />
+        <ItemGroup>
+          <_GameDeployTarget Include="@(GameDeploy)" Condition="'%(GameDeploy.Kind)' == '$(_BuildFlavor)' And Exists('%(GameDeploy.Identity)\BepInEx\plugins')" />
+        </ItemGroup>
+
+        <Copy SourceFiles="$(TargetPath)" DestinationFolder="%(_GameDeployTarget.Identity)\BepInEx\plugins" SkipUnchangedFiles="true" Condition="'@(_GameDeployTarget)' != ''" />
       </Target>
     </Project>
   -->

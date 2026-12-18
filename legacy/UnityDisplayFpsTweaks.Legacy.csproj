@@ -29,4 +29,5 @@
   </Target>
 
   <Import Project="..\PluginInfo.Version.targets" />
+  <Import Project="..\UnityDisplayFpsTweaks.csproj.user" Condition="Exists('..\UnityDisplayFpsTweaks.csproj.user')" />
 </Project>
