@@ -17,8 +17,10 @@ internal sealed class DisplayAndFpsController : IDisposable
     private const int ModeWindowed = 3;
     private const float StartupRestoreGraceSeconds = 2.0f;
 
+#if !LEGACY_UNITY
     private static readonly bool HasFullScreenMode = ResolveFullScreenModeAvailable();
     private static readonly bool HasSetResolutionFullScreenMode = ResolveSetResolutionFullScreenModeAvailable();
+#endif
 
     private readonly ModConfig _config;
     private readonly ManualLogSource _log;
@@ -524,7 +526,7 @@ internal sealed class DisplayAndFpsController : IDisposable
         if (!_config.ForceBorderlessFullscreen)
         {
             _startupRestoreActive = false;
-            if (borderlessToggleChanged && _gameWantsFullscreen && HasFullScreenMode)
+            if (borderlessToggleChanged && _gameWantsFullscreen)
             {
                 RestoreUnityFullScreenWindow();
             }
@@ -615,12 +617,21 @@ internal sealed class DisplayAndFpsController : IDisposable
 
     private void EnsureBorderlessStateInternal()
     {
+#if LEGACY_UNITY
+        EnsureLegacyBorderlessState();
+#else
         if (HasFullScreenMode)
         {
             EnsureBorderlessModernUnity();
             return;
         }
 
+        EnsureLegacyBorderlessState();
+#endif
+    }
+
+    private void EnsureLegacyBorderlessState()
+    {
         if (SafeGetRealFullScreen())
         {
             if (_activeState != ActiveDisplayState.Windowed && IsRecentAltEnter())
@@ -633,9 +644,40 @@ internal sealed class DisplayAndFpsController : IDisposable
             _lastAltEnterRealtime = -10f;
             ActiveDisplayState targetState = _activeState != ActiveDisplayState.Windowed ? _activeState : GetDefaultFullscreenState();
             ApplyDisplayState(targetState, Screen.width, Screen.height, "State check detected legacy fullscreen");
+            return;
         }
+
+        if (_activeState == ActiveDisplayState.BorderlessMaximized)
+        {
+            if (MonitorHelper.TryGetWorkAreaBounds(out _, out _, out int workW, out int workH) &&
+                (workW != _targetBorderlessWidth || workH != _targetBorderlessHeight))
+            {
+                ApplyDisplayState(ActiveDisplayState.BorderlessMaximized, workW, workH, "Work area changed (taskbar moved/resized)");
+                return;
+            }
+
+            ApplyWin32BorderlessIfReady(logOnApply: _config.VerboseLogging);
+            return;
+        }
+
+        if (_activeState == ActiveDisplayState.BorderlessFullscreen)
+        {
+            if (_config.ForceNativeResolution &&
+                MonitorHelper.TryGetNativeMonitorResolution(out int nativeW, out int nativeH) &&
+                (nativeW != _targetBorderlessWidth || nativeH != _targetBorderlessHeight))
+            {
+                ApplyDisplayState(ActiveDisplayState.BorderlessFullscreen, nativeW, nativeH, "Monitor resolution changed");
+                return;
+            }
+
+            ApplyWin32BorderlessIfReady(logOnApply: _config.VerboseLogging);
+            return;
+        }
+
+        CaptureCurrentWindowedSizeIfNormal();
     }
 
+#if !LEGACY_UNITY
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void EnsureBorderlessModernUnity()
     {
@@ -721,6 +763,7 @@ internal sealed class DisplayAndFpsController : IDisposable
 
         CaptureCurrentWindowedSizeIfNormal();
     }
+#endif
 
     private void ApplyDisplayState(ActiveDisplayState targetState, int requestedWidth, int requestedHeight, string reason)
     {
@@ -773,6 +816,7 @@ internal sealed class DisplayAndFpsController : IDisposable
         {
             float now = SafeGetRealtimeSinceStartup();
 
+#if !LEGACY_UNITY
             if (targetState == ActiveDisplayState.BorderlessFullscreen &&
                 _config.BorderlessMethod == BorderlessMode.UnityFullScreenWindow &&
                 HasFullScreenMode)
@@ -782,6 +826,7 @@ internal sealed class DisplayAndFpsController : IDisposable
                 _log.LogInfo($"{reason} -> FullScreenWindow ({targetW}x{targetH})");
             }
             else
+#endif
             {
                 bool useWorkArea = targetState == ActiveDisplayState.BorderlessMaximized;
                 bool matchBoundsOrigin = useWorkArea || _config.ForceNativeResolution;
@@ -811,11 +856,15 @@ internal sealed class DisplayAndFpsController : IDisposable
         try
         {
             ResolveStateResolution(ActiveDisplayState.BorderlessFullscreen, Screen.width, Screen.height, out int targetW, out int targetH);
+#if LEGACY_UNITY
+            Screen.SetResolution(targetW, targetH, true);
+#else
             SetUnityFullScreenWindowResolution(targetW, targetH);
+#endif
             _win32EnforceUntil = -1f;
             _activeState = ActiveDisplayState.Windowed;
             _pendingDisplayVerifyTime = SafeGetRealtimeSinceStartup() + 0.45f;
-            _log.LogInfo($"ForceBorderlessFullscreen disabled -> restored FullScreenWindow ({targetW}x{targetH})");
+            _log.LogInfo($"ForceBorderlessFullscreen disabled -> restored native fullscreen ({targetW}x{targetH})");
         }
         finally
         {
@@ -1092,6 +1141,9 @@ internal sealed class DisplayAndFpsController : IDisposable
 
     private void SetUnityWindowedResolution(int width, int height)
     {
+#if LEGACY_UNITY
+        Screen.SetResolution(width, height, false);
+#else
         if (HasSetResolutionFullScreenMode)
         {
             SetUnityWindowedModern(width, height);
@@ -1100,8 +1152,10 @@ internal sealed class DisplayAndFpsController : IDisposable
         {
             Screen.SetResolution(width, height, false);
         }
+#endif
     }
 
+#if !LEGACY_UNITY
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void SetUnityWindowedModern(int width, int height)
     {
@@ -1113,6 +1167,7 @@ internal sealed class DisplayAndFpsController : IDisposable
     {
         Screen.SetResolution(width, height, FullScreenMode.FullScreenWindow);
     }
+#endif
 
     private static bool IsFullscreenModeInt(int mode)
     {
@@ -1276,6 +1331,7 @@ internal sealed class DisplayAndFpsController : IDisposable
         }
     }
 
+#if !LEGACY_UNITY
     [MethodImpl(MethodImplOptions.NoInlining)]
     private FullScreenMode SafeGetRealFullScreenMode()
     {
@@ -1289,10 +1345,12 @@ internal sealed class DisplayAndFpsController : IDisposable
             _isQueryingDisplay = false;
         }
     }
+#endif
 
     private string GetDisplayStateSummary()
     {
         string modeText = "n/a";
+#if !LEGACY_UNITY
         if (HasFullScreenMode)
         {
             try
@@ -1304,6 +1362,7 @@ internal sealed class DisplayAndFpsController : IDisposable
                 modeText = "err";
             }
         }
+#endif
 
         string unityText;
         try

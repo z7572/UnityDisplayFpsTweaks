@@ -30,6 +30,7 @@ internal static class HarmonyPatches
         MethodInfo displayFinalizer = typeof(HarmonyPatches).GetMethod(nameof(DisplaySetterFinalizer), BindingFlags.Static | BindingFlags.NonPublic);
 
         PatchSetResolution(log, displayPostfix, displayFinalizer);
+#if !LEGACY_UNITY
         PatchStaticPropertySetter(
             log,
             typeof(Screen),
@@ -37,6 +38,7 @@ internal static class HarmonyPatches
             typeof(FullScreenModeHooks).GetMethod(nameof(FullScreenModeHooks.SetFullScreenModePrefix), BindingFlags.Static | BindingFlags.NonPublic),
             displayPostfix,
             displayFinalizer);
+#endif
         PatchStaticPropertySetter(
             log,
             typeof(Screen),
@@ -44,11 +46,13 @@ internal static class HarmonyPatches
             typeof(HarmonyPatches).GetMethod(nameof(SetFullScreenPrefix), BindingFlags.Static | BindingFlags.NonPublic),
             displayPostfix,
             displayFinalizer);
+#if !LEGACY_UNITY
         PatchStaticPropertyGetter(
             log,
             typeof(Screen),
             "fullScreenMode",
             typeof(FullScreenModeHooks).GetMethod(nameof(FullScreenModeHooks.GetFullScreenModePostfix), BindingFlags.Static | BindingFlags.NonPublic));
+#endif
         PatchStaticPropertyGetter(
             log,
             typeof(Screen),
@@ -101,7 +105,9 @@ internal static class HarmonyPatches
         }
 
         MethodInfo boolPrefix = typeof(HarmonyPatches).GetMethod(nameof(SetResolutionBoolPrefix), BindingFlags.Static | BindingFlags.NonPublic);
+#if !LEGACY_UNITY
         MethodInfo modePrefix = null;
+#endif
 
         int patchedCount = 0;
         foreach (MethodInfo method in methods)
@@ -127,6 +133,7 @@ internal static class HarmonyPatches
                     patchedCount++;
                 }
             }
+#if !LEGACY_UNITY
             else if (modeParamType.FullName == "UnityEngine.FullScreenMode")
             {
                 modePrefix ??= typeof(FullScreenModeHooks).GetMethod(
@@ -138,6 +145,7 @@ internal static class HarmonyPatches
                     patchedCount++;
                 }
             }
+#endif
         }
 
         if (patchedCount == 0)
@@ -288,6 +296,7 @@ internal static class HarmonyPatches
         DisplayAndFpsController.Instance?.HandleSetVSyncCount(ref __0);
     }
 
+#if !LEGACY_UNITY
     /// <summary>
     /// Isolated in a nested type so Unity 5.x/2017 Mono runtimes without UnityEngine.FullScreenMode
     /// never JIT-load the enum unless a matching overload exists.
@@ -345,4 +354,5 @@ internal static class HarmonyPatches
             __result = (FullScreenMode)mode;
         }
     }
+#endif
 }

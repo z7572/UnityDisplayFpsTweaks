@@ -3,7 +3,7 @@
     <TargetFrameworks>net6.0;net35</TargetFrameworks>
     <AssemblyName>UnityDisplayFpsTweaks</AssemblyName>
     <RootNamespace>UnityDisplayFpsTweaks</RootNamespace>
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <DebugType>embedded</DebugType>
@@ -11,6 +11,7 @@
     <!-- Optional IL2CPP game path for BepInEx 6 IL2CPP references (typically configured in .csproj.user or via -p:GameDir=...) -->
     <GameDir Condition="'$(GameDir)' == ''"></GameDir>
     <DistDir>$(MSBuildProjectDirectory)\dist</DistDir>
+    <DefaultItemExcludes>$(DefaultItemExcludes);legacy\**</DefaultItemExcludes>
     <!-- BepInEx.Unity.IL2CPP references a Samboy063.Cpp2IL.Core dev build not hosted on nuget.org/bepinex; NuGet resolves 2022.1.0-pre-release.13 -->
     <NoWarn Condition="'$(GameDir)' == ''">$(NoWarn);NU1603</NoWarn>
   </PropertyGroup>
@@ -105,4 +106,6 @@
       </Target>
     </Project>
   -->
+
+  <Import Project="PluginInfo.Version.targets" />
 </Project>

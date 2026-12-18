@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using UnityEngine;
 
@@ -519,39 +520,54 @@ internal static class MonitorHelper
 
     private static IntPtr FindGameWindowHandle()
     {
-        if (_cachedWindowHandle != IntPtr.Zero && IsWindow(_cachedWindowHandle))
+        if (_cachedWindowHandle != IntPtr.Zero &&
+            IsWindow(_cachedWindowHandle) &&
+            !IsNonGameWindowClass(GetWindowClassName(_cachedWindowHandle)))
         {
             return _cachedWindowHandle;
         }
 
+        _cachedWindowHandle = IntPtr.Zero;
         uint currentPid = (uint)Process.GetCurrentProcess().Id;
 
         IntPtr active = GetActiveWindow();
-        if (IsProcessWindow(active, currentPid))
+        if (IsGameWindowCandidate(active, currentPid))
         {
             _cachedWindowHandle = active;
             return active;
         }
 
         IntPtr mainHandle = Process.GetCurrentProcess().MainWindowHandle;
-        if (IsProcessWindow(mainHandle, currentPid))
+        if (IsGameWindowCandidate(mainHandle, currentPid))
         {
             _cachedWindowHandle = mainHandle;
             return mainHandle;
         }
 
-        IntPtr found = IntPtr.Zero;
+        IntPtr unityWindow = IntPtr.Zero;
+        IntPtr fallbackWindow = IntPtr.Zero;
         EnumWindows((hwnd, _) =>
         {
-            if (!IsProcessWindow(hwnd, currentPid) || !IsWindowVisible(hwnd))
+            if (!IsGameWindowCandidate(hwnd, currentPid) || !IsWindowVisible(hwnd))
             {
                 return true;
             }
 
-            found = hwnd;
-            return false;
+            if (string.Equals(GetWindowClassName(hwnd), "UnityWndClass", StringComparison.Ordinal))
+            {
+                unityWindow = hwnd;
+                return false;
+            }
+
+            if (fallbackWindow == IntPtr.Zero)
+            {
+                fallbackWindow = hwnd;
+            }
+
+            return true;
         }, IntPtr.Zero);
 
+        IntPtr found = unityWindow != IntPtr.Zero ? unityWindow : fallbackWindow;
         if (found != IntPtr.Zero)
         {
             _cachedWindowHandle = found;
@@ -569,6 +585,31 @@ internal static class MonitorHelper
 
         GetWindowThreadProcessId(hwnd, out uint pid);
         return pid == expectedPid;
+    }
+
+    private static bool IsGameWindowCandidate(IntPtr hwnd, uint expectedPid)
+    {
+        return IsProcessWindow(hwnd, expectedPid) && !IsNonGameWindowClass(GetWindowClassName(hwnd));
+    }
+
+    private static string GetWindowClassName(IntPtr hwnd)
+    {
+        try
+        {
+            var className = new StringBuilder(256);
+            return GetClassName(hwnd, className, className.Capacity) > 0 ? className.ToString() : string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    private static bool IsNonGameWindowClass(string className)
+    {
+        return string.Equals(className, "ConsoleWindowClass", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(className, "IME", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(className, "MSCTFIME UI", StringComparison.OrdinalIgnoreCase);
     }
 
     private static int GetWindowStyle(IntPtr hwnd, int index)
@@ -637,6 +678,9 @@ internal static class MonitorHelper
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 
     [DllImport("user32.dll")]
     private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);

@@ -1,0 +1,18 @@
+<Project>
+  <Target Name="GeneratePluginInfoVersion" BeforeTargets="BeforeCompile;CoreCompile">
+    <PropertyGroup>
+      <_PluginInfoVersionFile>$(IntermediateOutputPath)PluginInfo.Version.g.cs</_PluginInfoVersionFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <_GeneratedPluginInfoLine Include="namespace UnityDisplayFpsTweaks%3B" />
+      <_GeneratedPluginInfoLine Include="internal static partial class PluginInfo" />
+      <_GeneratedPluginInfoLine Include="{" />
+      <_GeneratedPluginInfoLine Include="    public const string Version = &quot;$(Version)&quot;%3B" />
+      <_GeneratedPluginInfoLine Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_PluginInfoVersionFile)" Lines="@(_GeneratedPluginInfoLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_PluginInfoVersionFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

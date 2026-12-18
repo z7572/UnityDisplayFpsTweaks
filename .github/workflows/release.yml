@@ -52,6 +52,7 @@ jobs:
         shell: pwsh
         run: |
           dotnet restore UnityDisplayFpsTweaks.csproj -p:GameDir="" -p:DeployToGame=false
+          dotnet restore legacy/UnityDisplayFpsTweaks.Legacy.csproj
 
       - name: Build IL2CPP compile-time stub
         shell: pwsh
@@ -74,17 +75,34 @@ jobs:
           & dotnet @buildArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Build Legacy Mono Release (Unity 5.x / 2017.1)
+        shell: pwsh
+        run: |
+          $buildArgs = @(
+            "build", "legacy/UnityDisplayFpsTweaks.Legacy.csproj",
+            "-c", "Release",
+            "--no-restore"
+          )
+          if ($env:MSBUILD_VERSION -ne "") {
+            $buildArgs += "-p:Version=$($env:MSBUILD_VERSION)"
+          }
+          & dotnet @buildArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify and stage release DLLs
         shell: pwsh
         run: |
           $monoDll = "dist/BepInEx5-Mono/UnityDisplayFpsTweaks.dll"
+          $legacyMonoDll = "dist/BepInEx5-Mono-Legacy/UnityDisplayFpsTweaks.dll"
           $il2cppDll = "dist/BepInEx6-IL2CPP/UnityDisplayFpsTweaks.dll"
 
           if (-not (Test-Path $monoDll)) { throw "Missing $monoDll" }
+          if (-not (Test-Path $legacyMonoDll)) { throw "Missing $legacyMonoDll" }
           if (-not (Test-Path $il2cppDll)) { throw "Missing $il2cppDll" }
 
           New-Item -ItemType Directory -Force -Path "release" | Out-Null
           Copy-Item $monoDll "release/UnityDisplayFpsTweaks-BepInEx5-Mono.dll" -Force
+          Copy-Item $legacyMonoDll "release/UnityDisplayFpsTweaks-BepInEx5-Mono-Legacy.dll" -Force
           Copy-Item $il2cppDll "release/UnityDisplayFpsTweaks-BepInEx6-IL2CPP.dll" -Force
 
           Get-ChildItem "release" | Format-Table Name, Length

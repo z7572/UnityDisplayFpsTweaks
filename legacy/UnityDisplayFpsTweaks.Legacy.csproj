@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net35</TargetFramework>
+    <AssemblyName>UnityDisplayFpsTweaks</AssemblyName>
+    <RootNamespace>UnityDisplayFpsTweaks</RootNamespace>
+    <Version>1.2.0</Version>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <DebugType>embedded</DebugType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);BEPINEX5_MONO;LEGACY_UNITY</DefineConstants>
+    <DistDir>$(MSBuildThisFileDirectory)..\dist</DistDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" PrivateAssets="all" />
+    <!-- Unity 5.x/2017.1 use a monolithic UnityEngine.dll; referencing 2019 modules breaks those runtimes. -->
+    <PackageReference Include="UnityEngine.Modules" Version="5.6.7" IncludeAssets="compile" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\*.cs" Link="%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="CopyToDist" AfterTargets="Build">
+    <MakeDir Directories="$(DistDir)\BepInEx5-Mono-Legacy" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DistDir)\BepInEx5-Mono-Legacy" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Import Project="..\PluginInfo.Version.targets" />
+</Project>

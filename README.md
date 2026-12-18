@@ -15,7 +15,8 @@
 ## 目录结构与产物
 
 - `dist/BepInEx6-IL2CPP/UnityDisplayFpsTweaks.dll`：适用于 **BepInEx 6 IL2CPP** 游戏（将其放入游戏目录 `BepInEx/plugins/`）。
-- `dist/BepInEx5-Mono/UnityDisplayFpsTweaks.dll`：适用于 **BepInEx 5 Mono** 通用 Unity 游戏（目标框架 `net35`，兼容 Unity 5.x ~ Unity 2022+ Mono）。
+- `dist/BepInEx5-Mono/UnityDisplayFpsTweaks.dll`：适用于 **BepInEx 5 Mono** 的现代 Unity 游戏（模块化 UnityEngine 程序集）。
+- `dist/BepInEx5-Mono-Legacy/UnityDisplayFpsTweaks.dll`：适用于 **BepInEx 5 Mono** 的旧版 Unity 游戏（单体 `UnityEngine.dll`）。
 
 ## 构建
 
@@ -37,6 +38,15 @@ dotnet build -c Release -f net6.0 -p:GameDir="你的游戏目录"
 dotnet restore
 dotnet build -c Release -p:GameDir="你的游戏目录"
 ```
+
+旧版 Unity Mono 构建（Unity 5.x / 2017.1）：
+
+```powershell
+dotnet restore legacy/UnityDisplayFpsTweaks.Legacy.csproj
+dotnet build legacy/UnityDisplayFpsTweaks.Legacy.csproj -c Release
+```
+
+`PluginInfo.Version` 在编译时由 csproj 的 `<Version>` 自动生成，无需手动同步。
 
 ## 配置说明 (`BepInEx/config/UnityDisplayFpsTweaks.cfg`)
 
