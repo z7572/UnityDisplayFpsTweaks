@@ -3,7 +3,7 @@
     <TargetFrameworks>net6.0;net35</TargetFrameworks>
     <AssemblyName>UnityDisplayFpsTweaks</AssemblyName>
     <RootNamespace>UnityDisplayFpsTweaks</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <DebugType>embedded</DebugType>
